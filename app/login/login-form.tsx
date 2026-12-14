@@ -3,18 +3,15 @@
 import { useState } from "react";
 import {
   CalendarDays,
-  GraduationCap,
-  Users,
-  LockKeyhole,
   Eye,
   EyeOff,
-  KeyRound,
-  Check,
+  LockKeyhole,
+  Users,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 
 export default function LoginForm({ configured }: { configured: boolean }) {
-  const [mode, setMode] = useState<"teacher" | "student">("teacher");
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -26,68 +23,26 @@ export default function LoginForm({ configured }: { configured: boolean }) {
     setBusy(true);
     setError("");
     try {
-      if (mode === "student") {
-        const { data: session, error: sessionError } =
-          await authClient.getSession();
-        if (sessionError)
-          throw new Error(
-            "No se pudo comprobar tu sesión. Inténtalo de nuevo.",
-          );
-        // Entering through the student form must never retain teacher privileges.
-        if (session && !session.user.isAnonymous) {
-          const { error } = await authClient.signOut();
-          if (error) throw new Error("No se pudo cambiar al acceso de alumno.");
-        }
-        if (!session || !session.user.isAnonymous) {
-          const { error } = await authClient.signIn.anonymous();
-          if (error)
-            throw new Error(
-              "No se pudo iniciar el acceso de alumno. Inténtalo más tarde.",
-            );
-        }
-        const response = await fetch("/api/classroom", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "join",
-            code: String(form.get("code") || "").trim(),
-          }),
-        });
-        const data = await response.json();
-        if (!response.ok)
-          throw new Error(data.error || "No se pudo entrar en la clase.");
-        sessionStorage.setItem("selected-class", data.id);
-      } else {
-        const username = String(form.get("username") || "")
-          .trim()
-          .toLowerCase();
-        const { error: loginError } = await authClient.signIn.email({
-          email:
-            username === "profesores"
-              ? "profesores@calendario.local"
-              : username,
-          password: String(form.get("password") || ""),
-        });
-        if (loginError)
-          throw new Error(
-            loginError.status >= 500
-              ? "No se pudo conectar al servicio de acceso. Inténtalo más tarde."
-              : loginError.status === 429
-                ? "Demasiados intentos. Espera un minuto."
-                : "Usuario o contraseña incorrectos.",
-          );
-        const response = await fetch("/api/classroom");
-        const data = await response.json();
-        if (!response.ok)
-          throw new Error(
-            data.error || "No se pudo comprobar el acceso. Inténtalo de nuevo.",
-          );
-        if (data.user?.role !== "teacher") {
-          await authClient.signOut();
-          throw new Error("Esta cuenta no está autorizada como profesor.");
-        }
-        sessionStorage.removeItem("selected-class");
-      }
+      const email = String(form.get("email") || "").trim().toLowerCase();
+      const password = String(form.get("password") || "");
+      const result =
+        mode === "register"
+          ? await authClient.signUp.email({
+              name: String(form.get("name") || "").trim(),
+              email,
+              password,
+            })
+          : await authClient.signIn.email({ email, password });
+      if (result.error)
+        throw new Error(
+          result.error.status >= 500
+            ? "No se pudo conectar al servicio de acceso. Inténtalo más tarde."
+            : result.error.status === 429
+              ? "Demasiados intentos. Espera un minuto."
+              : mode === "register"
+                ? "No se pudo crear la cuenta. Comprueba el correo y prueba con otro."
+                : "Correo o contraseña incorrectos.",
+        );
       window.location.assign("/");
     } catch (error: unknown) {
       setError(
@@ -126,14 +81,14 @@ export default function LoginForm({ configured }: { configured: boolean }) {
             <div className="orbit orbit-one" />
             <div className="orbit orbit-two" />
             <div className="floating-tile tile-back">
-              <GraduationCap size={32} />
+              <Users size={32} />
               <span>Tu clase</span>
             </div>
             <div className="floating-tile tile-calendar">
               <div className="illustration-top">
                 <CalendarDays size={22} />
                 <span>Todo organizado</span>
-                <Check size={18} />
+                <Users size={18} />
               </div>
               <div className="mini-calendar">
                 {Array.from({ length: 21 }, (_, i) => (
@@ -146,112 +101,109 @@ export default function LoginForm({ configured }: { configured: boolean }) {
             </div>
             <div className="floating-tile tile-front">
               <span className="check-icon">
-                <Check size={18} />
+                <LockKeyhole size={18} />
               </span>
               Una fecha. Cero dudas.
             </div>
           </div>
           <div className="intro-caption">
-            <LockKeyhole size={15} /> Profesores con cuenta · Alumnos con código
+            <LockKeyhole size={15} /> Cada aportación muestra quién la publica
           </div>
         </section>
         <section className="login-card" aria-labelledby="login-title">
           <span className="card-symbol">
-            {mode === "teacher" ? (
-              <GraduationCap size={26} />
-            ) : (
-              <KeyRound size={25} />
-            )}
+            <Users size={26} />
           </span>
-          <span className="eyebrow">BIENVENIDO A TU CALENDARIO</span>
-          <h2 id="login-title">Entra en tu clase</h2>
+          <span className="eyebrow">CALENDARIO COMPARTIDO</span>
+          <h2 id="login-title">
+            {mode === "login" ? "Entra en tu cuenta" : "Crea tu cuenta"}
+          </h2>
           <p>
-            {mode === "teacher"
-              ? "Organiza las fechas. Comparte la tranquilidad."
-              : "Tus próximos exámenes empiezan aquí."}
+            {mode === "login"
+              ? "Continúa organizando los exámenes de tu clase."
+              : "Únete a una clase y comparte sus exámenes."}
           </p>
-          <div className="login-tabs" aria-label="Tipo de acceso">
+          <div className="login-tabs" aria-label="Acceso">
             <button
+              type="button"
               disabled={busy}
-              aria-pressed={mode === "teacher"}
+              aria-pressed={mode === "login"}
               onClick={() => {
-                setMode("teacher");
+                setMode("login");
                 setError("");
                 setShowPassword(false);
               }}
             >
-              <GraduationCap size={18} />
-              Profesor
+              Entrar
             </button>
             <button
+              type="button"
               disabled={busy}
-              aria-pressed={mode === "student"}
+              aria-pressed={mode === "register"}
               onClick={() => {
-                setMode("student");
+                setMode("register");
                 setError("");
                 setShowPassword(false);
               }}
             >
-              <Users size={18} />
-              Alumno
+              Crear cuenta
             </button>
           </div>
           <form onSubmit={submit} key={mode} aria-busy={busy}>
             <fieldset disabled={busy || !configured}>
-              {mode === "teacher" ? (
-                <>
-                  <label>
-                    Usuario
-                    <input
-                      name="username"
-                      required
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      placeholder="profesores"
-                    />
-                  </label>
-                  <label htmlFor="password">Contraseña</label>
-                  <div className="password-field">
-                    <input
-                      id="password"
-                      name="password"
-                      required
-                      type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
-                      placeholder="Tu contraseña"
-                    />
-                    <button
-                      type="button"
-                      aria-label={
-                        showPassword
-                          ? "Ocultar contraseña"
-                          : "Mostrar contraseña"
-                      }
-                      aria-pressed={showPassword}
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
-                    </button>
-                  </div>
-                </>
-              ) : (
+              {mode === "register" && (
                 <label>
-                  Código de clase
+                  Nombre
                   <input
-                    className="code-input"
-                    name="code"
+                    name="name"
                     required
-                    minLength={12}
-                    maxLength={12}
-                    pattern="[a-fA-F0-9]{12}"
-                    placeholder="Ej. A1B2C3D4E5F6"
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
+                    maxLength={70}
+                    autoComplete="name"
+                    placeholder="Tu nombre"
                   />
                 </label>
               )}
+              <label>
+                Correo electrónico
+                <input
+                  name="email"
+                  required
+                  type="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="tu@correo.com"
+                />
+              </label>
+              <label htmlFor="password">Contraseña</label>
+              <div className="password-field">
+                <input
+                  id="password"
+                  name="password"
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={
+                    mode === "register" ? "new-password" : "current-password"
+                  }
+                  placeholder={
+                    mode === "register"
+                      ? "Mínimo 12 caracteres"
+                      : "Tu contraseña"
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label={
+                    showPassword ? "Ocultar contraseña" : "Mostrar contraseña"
+                  }
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                </button>
+              </div>
               {error && (
                 <p className="error" role="alert">
                   {error}
@@ -264,21 +216,19 @@ export default function LoginForm({ configured }: { configured: boolean }) {
                 {busy ? (
                   <>
                     <span className="spinner" />
-                    Conectando…
+                    {mode === "login" ? "Entrando…" : "Creando cuenta…"}
                   </>
-                ) : mode === "teacher" ? (
-                  "Entrar como profesor"
+                ) : mode === "login" ? (
+                  "Entrar"
                 ) : (
-                  "Entrar en mi clase"
+                  "Crear cuenta"
                 )}
               </button>
             </fieldset>
           </form>
           <p className="login-footnote">
             <LockKeyhole size={14} />
-            {mode === "teacher"
-              ? "Acceso compartido para el equipo docente."
-              : "Solo necesitas el código que te dé tu profesor."}
+            Tu nombre aparecerá junto a los exámenes que publiques.
           </p>
           {!configured && (
             <div className="setup-notice" role="status">

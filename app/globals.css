@@ -622,6 +622,16 @@ select {
   margin-top: 5px;
   overflow-wrap: anywhere;
 }
+.row-info small,
+.exam-author {
+  display: block;
+  color: #718692;
+  font-size: 12px;
+  margin-top: 5px;
+}
+.exam-author {
+  margin-top: 18px !important;
+}
 .row-time {
   display: flex;
   align-items: center;

@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       data = await service.list(session.user.id),
       id = new URL(request.url).searchParams.get("classId");
     return json({
-      user: { signedIn: true, role: data.role },
+      user: { signedIn: true, id: session.user.id, name: session.user.name },
       classes: data.classes,
       events: id ? await service.events(session.user.id, id) : [],
     });
@@ -60,7 +60,14 @@ export async function POST(request: Request) {
     if (body.action === "join")
       return json({ id: await service.join(uid, body.code) });
     if (body.action === "save")
-      return json({ id: await service.save(uid, body.classId, body.event) });
+      return json({
+        id: await service.save(
+          uid,
+          body.classId,
+          body.event,
+          session.user.name,
+        ),
+      });
     if (body.action === "delete")
       await service.remove(uid, body.classId, body.id);
     return json({ ok: true });

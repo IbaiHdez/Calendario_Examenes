@@ -5,7 +5,8 @@ type ClassRecord = {
   _id: string;
   name: string;
   code: string;
-  teacherId: string;
+  createdBy?: string;
+  teacherId?: string;
   createdAt: Date;
 };
 type Member = { _id: string; classId: string; studentId: string };
@@ -18,6 +19,8 @@ type ExamRecord = {
   time: string;
   description: string;
   location: string;
+  authorId?: string;
+  authorName?: string;
 };
 export class AccessError extends Error {
   constructor(
@@ -31,63 +34,49 @@ export function classroom(db: Db) {
   const classes = db.collection<ClassRecord>("classes"),
     members = db.collection<Member>("class_members"),
     exams = db.collection<ExamRecord>("exams");
-  async function isTeacher(userId: string) {
-    return !!(await db.collection("teachers").findOne({ userId }));
-  }
-  async function owns(userId: string, classId: string) {
-    return (
-      (await isTeacher(userId)) &&
-      !!(await classes.findOne({ _id: classId, teacherId: userId }))
-    );
-  }
   async function canRead(userId: string, classId: string) {
     return (
       !!(await members.findOne({ classId, studentId: userId })) ||
-      (await owns(userId, classId))
+      !!(await classes.findOne({
+        _id: classId,
+        $or: [{ createdBy: userId }, { teacherId: userId }],
+      }))
     );
   }
   return {
-    isTeacher,
     async indexes() {
       await Promise.all([
         classes.createIndex({ code: 1 }, { unique: true }),
-        classes.createIndex({ teacherId: 1 }),
+        classes.createIndex({ createdBy: 1 }),
         members.createIndex({ classId: 1, studentId: 1 }, { unique: true }),
         members.createIndex({ studentId: 1 }),
         exams.createIndex({ classId: 1, date: 1 }),
-        db.collection("teachers").createIndex({ userId: 1 }, { unique: true }),
         db
           .collection("join_limits")
           .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       ]);
     },
     async list(userId: string) {
-      const teacher = await isTeacher(userId);
       const joined = await members.find({ studentId: userId }).toArray();
       const records = await classes
         .find({
           $or: [
             { _id: { $in: joined.map((m) => m.classId) } },
-            ...(teacher ? [{ teacherId: userId }] : []),
+            { createdBy: userId },
+            { teacherId: userId },
           ],
         })
         .sort({ createdAt: 1 })
         .toArray();
       return {
-        role: teacher ? "teacher" : "student",
         classes: records.map((c) => ({
           id: c._id,
           name: c.name,
           code: c.code,
-          role: teacher && c.teacherId === userId ? "teacher" : "student",
         })),
       };
     },
     async create(userId: string, name: string) {
-      if (!(await isTeacher(userId)))
-        throw new AccessError(
-          "Solo un profesor autorizado puede crear clases.",
-        );
       if (!name.trim() || name.length > 70)
         throw new AccessError("Nombre no válido.", 400);
       const id = randomUUID();
@@ -95,8 +84,13 @@ export function classroom(db: Db) {
         _id: id,
         name: name.trim(),
         code: randomBytes(6).toString("hex").toUpperCase(),
-        teacherId: userId,
+        createdBy: userId,
         createdAt: new Date(),
+      });
+      await members.insertOne({
+        _id: randomUUID(),
+        classId: id,
+        studentId: userId,
       });
       return id;
     },
@@ -140,12 +134,17 @@ export function classroom(db: Db) {
         ...e,
         id: _id,
         type: "Examen",
-        author: "Profesor",
+        author: e.authorName || "Usuario",
       }));
     },
-    async save(userId: string, classId: string, input: unknown) {
-      if (!(await owns(userId, classId)))
-        throw new AccessError("Solo el profesor de esta clase puede editarla.");
+    async save(
+      userId: string,
+      classId: string,
+      input: unknown,
+      authorName: string,
+    ) {
+      if (!(await canRead(userId, classId)))
+        throw new AccessError("Únete a esta clase para publicar exámenes.");
       const { id, type, ...values } = examSchema.parse(input);
       if (id) {
         const r = await exams.updateOne({ _id: id, classId }, { $set: values });
@@ -154,13 +153,19 @@ export function classroom(db: Db) {
         return id;
       } else {
         const createdId = randomUUID();
-        await exams.insertOne({ _id: createdId, classId, ...values });
+        await exams.insertOne({
+          _id: createdId,
+          classId,
+          ...values,
+          authorId: userId,
+          authorName: authorName.trim() || "Usuario",
+        });
         return createdId;
       }
     },
     async remove(userId: string, classId: string, id: string) {
-      if (!(await owns(userId, classId)))
-        throw new AccessError("Solo el profesor de esta clase puede editarla.");
+      if (!(await canRead(userId, classId)))
+        throw new AccessError("Únete a esta clase para gestionar exámenes.");
       const r = await exams.deleteOne({ _id: id, classId });
       if (!r.deletedCount)
         throw new AccessError("El examen ya no existe.", 404);
