@@ -15,7 +15,6 @@ import {
   Plus,
   X,
   Clock,
-  GraduationCap,
   Users,
   Copy,
   Pencil,
@@ -38,9 +37,9 @@ type Exam = {
   location: string;
   author: string;
 };
-type Group = { id: string; name: string; code: string; role: string };
+type Group = { id: string; name: string; code: string };
 type Data = {
-  user: { signedIn: boolean; role: string } | null;
+  user: { signedIn: boolean; id: string; name: string } | null;
   classes: Group[];
   events: Exam[];
   error?: string;
@@ -54,7 +53,7 @@ const empty = (day: string): Exam => ({
   time: "09:00",
   description: "",
   location: "",
-  author: "Profesor",
+  author: "Usuario",
 });
 export default function CalendarApp() {
   const [month, setMonth] = useState(monthStart()),
@@ -64,7 +63,7 @@ export default function CalendarApp() {
   const [groups, setGroups] = useState<Group[]>([]),
     [classId, setClassId] = useState(""),
     [signedIn, setSignedIn] = useState(false),
-    [accountRole, setAccountRole] = useState("student");
+    [userName, setUserName] = useState("");
   const [modal, setModal] = useState(""),
     [draft, setDraft] = useState<Exam>(empty(iso(new Date()))),
     [selected, setSelected] = useState(iso(new Date())),
@@ -77,8 +76,7 @@ export default function CalendarApp() {
     loadRequest = useRef<AbortController | null>(null),
     noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
     revision = useRef(0);
-  const group = groups.find((g) => g.id === classId),
-    teacher = group?.role === "teacher";
+  const group = groups.find((g) => g.id === classId);
   const today = iso(new Date());
   const availableSubjects = Array.from(
     new Set(events.map((e) => e.subject)),
@@ -142,7 +140,7 @@ export default function CalendarApp() {
         setEvents(d.events);
         setGroups(d.classes);
         setSignedIn(!!d.user);
-        setAccountRole(d.user?.role || "student");
+        setUserName(d.user?.name || "");
       }
     } catch (e: unknown) {
       if (!controller.signal.aborted)
@@ -159,7 +157,7 @@ export default function CalendarApp() {
       .then((d) => {
         if (controller.signal.aborted) return;
         setSignedIn(!!d.user);
-        setAccountRole(d.user?.role || "student");
+        setUserName(d.user?.name || "");
         setGroups(d.classes);
         const saved = sessionStorage.getItem("selected-class");
         const first = d.classes.find((c) => c.id === saved) || d.classes[0];
@@ -264,7 +262,7 @@ export default function CalendarApp() {
       const saved = await post({ action: "save", classId, event: exam });
       setEvents((previous) => [
         ...previous.filter((item) => item.id !== exam.id),
-        { ...exam, id: saved.id },
+        { ...exam, id: saved.id, author: exam.id ? draft.author : userName },
       ]);
       setSubject("Todas");
       setMonth(
@@ -344,9 +342,9 @@ export default function CalendarApp() {
         <div className="heading">
           <div>
             <span className="eyebrow">
-              {accountRole === "teacher"
-                ? "ESPACIO DOCENTE"
-                : "TU ESPACIO DE CLASE"}
+              {userName
+                ? `CALENDARIO COMPARTIDO · ${userName}`
+                : "CALENDARIO COMPARTIDO"}
             </span>
             <h1>
               Todo a su tiempo<span className="title-dot">.</span>
@@ -355,7 +353,7 @@ export default function CalendarApp() {
               {group ? group.name + " · " : ""}Tus exámenes, con perspectiva.
             </p>
           </div>
-          {teacher && !loading && (
+          {group && !loading && (
             <button className="primary" onClick={() => newExam()}>
               <Plus size={18} />
               Añadir examen
@@ -370,25 +368,20 @@ export default function CalendarApp() {
         )}
         {!loading && !groups.length && (
           <div className="onboarding">
-            <GraduationCap size={28} />
-            <h2>
-              {accountRole === "teacher"
-                ? "Crea tu primera clase"
-                : "Únete a tu clase"}
-            </h2>
+            <Users size={28} />
+            <h2>Crea o únete a una clase</h2>
             <p>
-              {accountRole === "teacher"
-                ? "Cada clase tendrá su propio código para los alumnos."
-                : "Escribe el código que te ha dado tu profesor."}
+              Comparte el código con otras personas. Todos los miembros pueden
+              publicar y gestionar exámenes.
             </p>
-            <button
-              className="primary"
-              onClick={() =>
-                open(accountRole === "teacher" ? "create" : "join")
-              }
-            >
-              {accountRole === "teacher" ? "Crear clase" : "Introducir código"}
-            </button>
+            <div className="class-actions">
+              <button className="primary" onClick={() => open("create")}>
+                Crear clase
+              </button>
+              <button className="secondary" onClick={() => open("join")}>
+                Introducir código
+              </button>
+            </div>
           </div>
         )}
         {group && !loading && (
@@ -624,6 +617,7 @@ export default function CalendarApp() {
                     <span className="row-info">
                       <strong>{e.subject}</strong>
                       <span>{e.title}</span>
+                      <small>Publicado por {e.author}</small>
                     </span>
                     <span className="row-time">
                       <Clock size={15} />
@@ -653,9 +647,7 @@ export default function CalendarApp() {
             <span>
               {refreshError
                 ? "Sin conexión · Reintentando"
-                : teacher
-                  ? "Profesor · Puedes editar"
-                  : "Alumno · Solo consulta"}
+                : "Clase colaborativa · Los miembros pueden editar"}
             </span>
           </div>
         </section>
@@ -703,18 +695,17 @@ export default function CalendarApp() {
               {draft.description && (
                 <p className="notes">{draft.description}</p>
               )}
-              {teacher && (
-                <div className="actions">
-                  <button className="danger" onClick={() => open("delete")}>
-                    <Trash2 size={16} />
-                    Eliminar
-                  </button>
-                  <button className="primary" onClick={() => open("edit")}>
-                    <Pencil size={16} />
-                    Editar
-                  </button>
-                </div>
-              )}
+              <p className="exam-author">Publicado por {draft.author}</p>
+              <div className="actions">
+                <button className="danger" onClick={() => open("delete")}>
+                  <Trash2 size={16} />
+                  Eliminar
+                </button>
+                <button className="primary" onClick={() => open("edit")}>
+                  <Pencil size={16} />
+                  Editar
+                </button>
+              </div>
             </>
           )}
           {modal === "day" && (
@@ -735,15 +726,13 @@ export default function CalendarApp() {
               {!filtered.some((e) => e.date === selected) && (
                 <p>No hay exámenes este día.</p>
               )}
-              {teacher && (
-                <button
-                  className="primary full spaced"
-                  onClick={() => newExam(selected)}
-                >
-                  <Plus size={17} />
-                  Añadir examen
-                </button>
-              )}
+              <button
+                className="primary full spaced"
+                onClick={() => newExam(selected)}
+              >
+                <Plus size={17} />
+                Añadir examen
+              </button>
             </>
           )}
           {modal === "edit" && (
@@ -834,12 +823,12 @@ export default function CalendarApp() {
                   }}
                 >
                   <strong>{g.name}</strong>
-                  <span>{g.role === "teacher" ? "Profesor" : "Alumno"}</span>
+                  <span>Miembro</span>
                 </button>
               ))}
-              {group && teacher && (
+              {group && (
                 <div className="class-code">
-                  <p>Código para unirse como alumno</p>
+                  <p>Código para unirse a la clase</p>
                   <div>
                     <strong>{group.code}</strong>
                     <button
@@ -857,8 +846,7 @@ export default function CalendarApp() {
                     </button>
                   </div>
                   <p className="small">
-                    Comparte este código con tus alumnos. Entrarán desde la
-                    pestaña «Alumno».
+                    Comparte este código con las personas que quieras invitar.
                   </p>
                 </div>
               )}
@@ -867,16 +855,14 @@ export default function CalendarApp() {
                   <button className="secondary" onClick={() => open("join")}>
                     Unirme con código
                   </button>
-                  {accountRole === "teacher" && (
-                    <button className="primary" onClick={() => open("create")}>
-                      Crear clase
-                    </button>
-                  )}
+                  <button className="primary" onClick={() => open("create")}>
+                    Crear clase
+                  </button>
                 </div>
               ) : (
                 <>
                   <p>
-                    Inicia sesión para crear tu clase o entrar con un código.
+                    Inicia sesión para crear una clase o entrar con un código.
                   </p>
                   <a className="primary full spaced" href="/login">
                     Iniciar sesión
@@ -893,7 +879,7 @@ export default function CalendarApp() {
               <p>
                 {modal === "create"
                   ? "Podrás añadir y editar los exámenes de esta clase."
-                  : "Introduce el código que te ha dado tu profesor."}
+                  : "Introduce el código de invitación a la clase."}
               </p>
               <form
                 onSubmit={async (e) => {

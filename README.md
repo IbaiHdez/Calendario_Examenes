@@ -2,14 +2,14 @@
 
 Calendario de clase con una interfaz liquid glass: superficies translúcidas, contraste legible y controles adaptados a móvil. Next.js + MongoDB Atlas + Better Auth, preparado para Vercel.
 
-- Todos los profesores acceden con el usuario compartido `profesores` y una misma contraseña, crean varias clases y publican exámenes.
+- Cada usuario crea su propia cuenta con nombre, correo y contraseña. No hay roles ni cuentas compartidas.
 - Cada clase genera un código aleatorio de 12 caracteres.
-- Los alumnos entran con ese código, sin correo ni contraseña. Solo pueden consultar las clases a las que se han unido.
+- Los usuarios se unen a una clase con su código. Todos sus miembros pueden publicar, editar y eliminar exámenes.
+- Cada examen muestra el nombre de la persona que lo publicó.
 - Las asignaturas son libres: sirve para ESO, Bachillerato, DAW y otros cursos.
 - Vista mensual, lista, filtro de asignatura y formulario de examen con fecha, hora y tema.
 - Resumen del mes y acceso directo al próximo examen. Los colores de las asignaturas se mantienen aunque cambien los exámenes.
 - Acceso por teclado, foco visible, movimiento reducido y alternativa visual para navegadores sin desenfoque. La vista mensual se desplaza horizontalmente en pantallas pequeñas; la lista evita ese desplazamiento.
-- Al entrar como alumno desde una sesión de profesor, se cierra primero esa sesión y se inicia una sesión de consulta.
 
 ## Ejecutar en local
 
@@ -53,19 +53,13 @@ Abre http://localhost:3000. Sin las variables configuradas, el login muestra «A
 
 La aplicación crea sus colecciones e índices al usarse. MongoDB Atlas ofrece las transacciones que utiliza Better Auth. No hay SQL ni migraciones de Supabase.
 
-## Crear la cuenta compartida de profesores
+## Cuentas y colaboración
 
-El registro público de profesores está desactivado. No basta con cambiar un rol en el navegador: la autorización se comprueba en la colección `teachers`, accesible solo desde el servidor.
+Cada persona se registra desde la pantalla de acceso con su nombre, correo y contraseña (mínimo 12 caracteres). No hay roles ni aprobación docente. El nombre se guarda junto al examen al publicarlo y se mantiene aunque otra persona lo edite.
 
-Desde un equipo autorizado, con `.env.local` apuntando a la base de datos:
+Todos los usuarios pueden crear clases y unirse a otras con su código. Cualquier miembro puede publicar, modificar o eliminar exámenes de las clases a las que pertenece. No se necesita un proveedor de correo; el registro no envía emails automáticamente.
 
-```sh
-npm run teacher:create
-```
-
-El asistente solicita nombre, correo y contraseña oculta. Para la cuenta compartida usa el nombre `Profesores` y el correo interno `profesores@calendario.local`; la pantalla de acceso acepta el usuario `profesores`. Este correo es un identificador interno y no recibe mensajes. Guarda la contraseña mediante Better Auth, nunca en texto plano. Para restablecerla, ejecuta el mismo comando con ese correo; pide confirmación y revoca las sesiones anteriores.
-
-El administrador entrega las mismas credenciales a todos los profesores. Todos gestionan las clases de esta cuenta. Los alumnos solo acceden a las clases mediante sus códigos y no pueden modificar exámenes. No se necesita un proveedor de correo ni se envían emails automáticamente.
+Las clases y membresías existentes se conservan. Quienes ya pertenecían a una clase mantienen el acceso; las demás personas pueden unirse con el código. Las clases antiguas creadas por la cuenta compartida siguen accesibles a esa cuenta como usuario normal y a sus miembros.
 
 ## Desplegar en Vercel
 
@@ -74,7 +68,7 @@ El administrador entrega las mismas credenciales a todos los profesores. Todos g
 3. Añade las cuatro variables de `.env.example` a Vercel. Las credenciales y el secreto son variables del servidor, sin prefijo `NEXT_PUBLIC_`.
 4. Para el proyecto actual, usa `BETTER_AUTH_URL=https://calendario-six-peach.vercel.app` si ese sigue siendo el dominio asignado. Cambia el valor si eliges otro dominio. Sin barra final.
 5. Despliega. Al modificar variables después, vuelve a desplegar para aplicarlas.
-6. Crea la primera cuenta docente con `npm run teacher:create` y prueba el acceso. Crea una clase y usa su código desde una ventana privada para probar el acceso del alumno.
+6. Registra una cuenta desde la web, crea una clase y prueba el acceso colaborativo desde otra cuenta usando su código.
 
 Los despliegues Preview necesitan su propia URL autorizada y, preferiblemente, una base de datos de prueba. No expongas las credenciales de producción a ramas no confiables.
 
@@ -87,9 +81,9 @@ npm run build
 npm audit --omit=dev
 ```
 
-Las pruebas levantan un MongoDB temporal local y comprueban contraseñas cifradas mediante hash, sesiones, cierre de sesión, registro público bloqueado, múltiples clases, códigos únicos, lectura por pertenencia, edición solo por el profesor propietario y fechas válidas. No acceden a Atlas.
+Las pruebas levantan un MongoDB temporal local y comprueban registro, contraseñas cifradas mediante hash, sesiones, cierre de sesión, múltiples clases, códigos únicos, lectura por pertenencia, edición colaborativa, atribución del autor y fechas válidas. No acceden a Atlas.
 
-Better Auth administra las sesiones y limita los intentos de acceso. Los intentos de código de clase se limitan por alumno a 10 por minuto. Los alumnos conservan su sesión en este navegador; al cerrar sesión o borrar las cookies pueden volver a entrar con el código. No se guardan notas ni datos personales de los alumnos.
+Better Auth administra las sesiones y limita los intentos de acceso y registro. Los intentos de código de clase se limitan por usuario a 10 por minuto. No se guardan notas de los usuarios.
 
 ## Datos de la versión anterior
 

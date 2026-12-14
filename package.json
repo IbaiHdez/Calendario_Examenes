@@ -11,8 +11,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts",
-    "teacher:create": "tsx --env-file=.env.local scripts/create-teacher.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@better-auth/mongo-adapter": "1.7.27",

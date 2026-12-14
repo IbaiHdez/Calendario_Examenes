@@ -39,23 +39,29 @@ test(
     const { createAuth } = await import("../lib/auth");
     const { database, mongoClient } = await import("../lib/mongodb");
     try {
-      const provisioning = createAuth(true),
+      const provisioning = createAuth(),
         auth = createAuth(),
         db = database(),
         service = classroom(db);
       await service.indexes();
-      const teacher = (
+      const firstUser = (
         await provisioning.api.signUpEmail({
           body: {
-            name: "Profesor QA",
-            email: "teacher@example.test",
-            password: "test-password-teacher-123",
+            name: "Primera persona",
+            email: "first@example.test",
+            password: "first-password-user-123",
           },
         })
       ).user.id;
-      await db.collection("teachers").insertOne({ userId: teacher });
-      const student = (await auth.api.signInAnonymous()).user.id;
-      assert.equal(await service.isTeacher(student), false);
+      const secondUser = (
+        await provisioning.api.signUpEmail({
+          body: {
+            name: "Segundo usuario",
+            email: "second@example.test",
+            password: "second-password-user-123",
+          },
+        })
+      ).user.id;
       const login = await auth.handler(
         new Request("http://localhost:3000/api/auth/sign-in/email", {
           method: "POST",
@@ -64,8 +70,8 @@ test(
             Origin: "http://localhost:3000",
           },
           body: JSON.stringify({
-            email: "teacher@example.test",
-            password: "test-password-teacher-123",
+            email: "first@example.test",
+            password: "first-password-user-123",
           }),
         }),
       );
@@ -78,7 +84,7 @@ test(
       const session = await auth.api.getSession({
         headers: new Headers({ cookie: cookies }),
       });
-      assert.equal(session?.user.id, teacher);
+      assert.equal(session?.user.id, firstUser);
       const bad = await auth.handler(
         new Request("http://localhost:3000/api/auth/sign-in/email", {
           method: "POST",
@@ -87,8 +93,8 @@ test(
             Origin: "http://localhost:3000",
           },
           body: JSON.stringify({
-            email: "teacher@example.test",
-            password: "wrong-password-123",
+            email: "first@example.test",
+            password: "wrong-password-user-123",
           }),
         }),
       );
@@ -101,30 +107,28 @@ test(
             Origin: "http://localhost:3000",
           },
           body: JSON.stringify({
-            name: "Ataque",
-            email: "bad@example.test",
-            password: "test-password-student-123",
+            name: "Nueva cuenta",
+            email: "new@example.test",
+            password: "new-password-user-123",
           }),
         }),
       );
-      assert.ok(signup.status >= 400);
-      const a = await service.create(teacher, "DAW A"),
-        b = await service.create(teacher, "DAW B");
-      const groups = (await service.list(teacher)).classes;
+      assert.equal(signup.status, 200);
+      const a = await service.create(firstUser, "DAW A"),
+        b = await service.create(firstUser, "DAW B"),
+        secondClass = await service.create(secondUser, "DAW C");
+      const groups = (await service.list(firstUser)).classes;
       assert.equal(groups.length, 2);
       assert.notEqual(groups[0].code, groups[1].code);
+      assert.equal((await service.list(secondUser)).classes[0].id, secondClass);
+      await assert.rejects(() => service.events(secondUser, a), AccessError);
       await assert.rejects(
-        () => service.create(student, "Ataque"),
+        () => service.join(secondUser, "000000000000"),
         AccessError,
       );
-      await assert.rejects(() => service.events(student, a), AccessError);
-      await assert.rejects(
-        () => service.join(student, "000000000000"),
-        AccessError,
-      );
-      await service.join(student, groups.find((g) => g.id === a)!.code);
-      await service.join(student, groups.find((g) => g.id === a)!.code);
-      assert.equal((await service.list(student)).classes.length, 1);
+      await service.join(secondUser, groups.find((g) => g.id === a)!.code);
+      await service.join(secondUser, groups.find((g) => g.id === a)!.code);
+      assert.equal((await service.list(secondUser)).classes.length, 2);
       const exam = {
         title: "Tema 1",
         subject: "Programación",
@@ -132,36 +136,41 @@ test(
         date: "2026-11-26",
         time: "09:00",
       };
-      const savedId = await service.save(teacher, a, exam);
-      const e = (await service.events(student, a))[0];
+      const savedId = await service.save(firstUser, a, exam, "Primera persona");
+      const e = (await service.events(secondUser, a))[0];
       assert.equal(e.title, "Tema 1");
+      assert.equal(e.author, "Primera persona");
       assert.equal(savedId, e.id);
-      await assert.rejects(
-        () => service.save(student, a, { ...exam, id: e.id }),
-        AccessError,
+      const updatedId = await service.save(
+        secondUser,
+        a,
+        {
+          ...exam,
+          id: e.id,
+          title: "Tema actualizado",
+        },
+        "Segundo usuario",
       );
-      await assert.rejects(() => service.remove(student, a, e.id), AccessError);
-      await assert.rejects(() => service.events(student, b), AccessError);
-      const outsider = "other-teacher";
-      await db.collection("teachers").insertOne({ userId: outsider });
-      await assert.rejects(() => service.save(outsider, a, exam), AccessError);
-      const updatedId = await service.save(teacher, a, {
-        ...exam,
-        id: e.id,
-        title: "Tema actualizado",
-      });
       assert.equal(updatedId, e.id);
       assert.equal(
-        (await service.events(student, a))[0].title,
+        (await service.events(firstUser, a))[0].title,
         "Tema actualizado",
       );
-      await service.remove(teacher, a, e.id);
-      assert.equal((await service.events(student, a)).length, 0);
+      assert.equal(
+        (await service.events(firstUser, a))[0].author,
+        "Primera persona",
+      );
+      await assert.rejects(
+        () => service.save(secondUser, b, exam, "Segundo usuario"),
+        AccessError,
+      );
+      await service.remove(secondUser, a, e.id);
+      assert.equal((await service.events(firstUser, a)).length, 0);
       const account = await db
         .collection("account")
         .findOne({ providerId: "credential" });
       assert.ok(account?.password);
-      assert.notEqual(account.password, "test-password-teacher-123");
+      assert.notEqual(account.password, "first-password-user-123");
       await auth.api.signOut({ headers: new Headers({ cookie: cookies }) });
       assert.equal(
         await auth.api.getSession({
